@@ -3,12 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="description" content="بوابة المدرسة الذكية لرصد المخالفات الطلابية ومزامنتها مع Google Sheets" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏫%3C/text%3E%3C/svg%3E" />
   <title>بوابة المدرسة الذكية - المزامنة السحابية الحية (Google Sheets)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="tailwind.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
   <style>
     body { font-family: 'Cairo', sans-serif; background-color: #f1f5f9; }
     .tab-active { background-color: #1e3a8a; color: #ffffff; box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25); }
@@ -373,7 +376,7 @@ function doGet(e) {
       const values = vSheet.getRange(5, 1, lastRow - 4, 9).getValues();
       for (let i = values.length - 1; i >= 0; i--) {
         const row = values[i];
-        if (!row[3] && !row[4]) continue;
+        if (!row[3] &amp;&amp; !row[4]) continue;
         records.push({
           id: 'ROW-' + (i + 5),
           timestamp: row[0] instanceof Date ? Utilities.formatDate(row[0], Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss') : String(row[0] || ''),
@@ -440,6 +443,7 @@ function doPost(e) {
     const targetRow = lastRow + 1;
     const timestamp = payload.timestamp || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
     const severity = payload.severity || 'متوسطة';
+    const esc = v => String(v == null ? '' : v).replace(/[&amp;&lt;&gt;"']/g, c => ({'&amp;':'&amp;amp;','&lt;':'&amp;lt;','&gt;':'&amp;gt;','"':'&amp;quot;',"'":'&amp;#39;'}[c]));
 
     sheet.getRange(targetRow, 1, 1, 9).setValues([[
       timestamp,
@@ -453,11 +457,11 @@ function doPost(e) {
       'تمت المزامنة'
     ]]);
 
-    if ((severity === 'عالية' || severity === 'حرجة') && ALERT_RECIPIENTS) {
+    if ((severity === 'عالية' || severity === 'حرجة') &amp;&amp; ALERT_RECIPIENTS) {
       MailApp.sendEmail({
         to: ALERT_RECIPIENTS,
         subject: `⚠️ تنبيه مخالفة (${severity}) - الطالب: ${payload.studentName || ''}`,
-        htmlBody: `&lt;div dir="rtl" style="font-family:Arial"&gt;&lt;h3&gt;رصد مخالفة سلوكية (${severity})&lt;/h3&gt;&lt;p&gt;&lt;b&gt;الطالب:&lt;/b&gt; ${payload.studentName}&lt;br&gt;&lt;b&gt;الصف:&lt;/b&gt; ${payload.className}&lt;br&gt;&lt;b&gt;المخالفة:&lt;/b&gt; ${payload.violationType}&lt;br&gt;&lt;b&gt;المعلم:&lt;/b&gt; ${payload.teacherName}&lt;br&gt;&lt;b&gt;الملاحظات:&lt;/b&gt; ${payload.notes || '-'}&lt;/p&gt;&lt;a href="${ss.getUrl()}"&gt;فتح سجل المخالفات في Google Sheets&lt;/a&gt;&lt;/div&gt;`
+        htmlBody: `&lt;div dir="rtl" style="font-family:Arial"&gt;&lt;h3&gt;رصد مخالفة سلوكية (${esc(severity)})&lt;/h3&gt;&lt;p&gt;&lt;b&gt;الطالب:&lt;/b&gt; ${esc(payload.studentName)}&lt;br&gt;&lt;b&gt;الصف:&lt;/b&gt; ${esc(payload.className)}&lt;br&gt;&lt;b&gt;المخالفة:&lt;/b&gt; ${esc(payload.violationType)}&lt;br&gt;&lt;b&gt;المعلم:&lt;/b&gt; ${esc(payload.teacherName)}&lt;br&gt;&lt;b&gt;الملاحظات:&lt;/b&gt; ${esc(payload.notes || '-')}&lt;/p&gt;&lt;a href="${ss.getUrl()}"&gt;فتح سجل المخالفات في Google Sheets&lt;/a&gt;&lt;/div&gt;`
       });
     }
 
@@ -535,7 +539,7 @@ function doPost(e) {
           ? { ...DEFAULT_STATE.settings, ...settings }
           : { ...DEFAULT_STATE.settings };
 
-        if (apiFromUrl && apiFromUrl.startsWith('http')) {
+        if (apiFromUrl && /^https:\/\/script\.google(usercontent)?\.com\//.test(apiFromUrl)) {
           mergedSettings.webAppUrl = apiFromUrl;
         } else if (!mergedSettings.webAppUrl && HARDCODED_WEB_APP_URL) {
           mergedSettings.webAppUrl = HARDCODED_WEB_APP_URL;
@@ -563,6 +567,15 @@ function doPost(e) {
       } catch (e) {
         console.error('فشل الحفظ المحلي:', e);
       }
+    }
+
+    function localDateStr(d = new Date()) {
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+    function localTimestampStr(d = new Date()) {
+      const p = n => String(n).padStart(2, '0');
+      return `${localDateStr(d)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
 
     function showToast(msg) {
@@ -607,7 +620,7 @@ function doPost(e) {
       classSelect.innerHTML = '<option value="">-- اختر الصف --</option>' +
         classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
       if (classes.includes(currentClass)) classSelect.value = currentClass;
-      onClassChange();
+      filterStudentsDropdown();
 
       const teacherSelect = document.getElementById('formTeacherSelect');
       const currentTeacher = teacherSelect.value;
@@ -651,6 +664,7 @@ function doPost(e) {
       const selectedClass = document.getElementById('formClassSelect').value;
       const query = document.getElementById('studentQuickSearch').value.trim().toLowerCase();
       const studentSelect = document.getElementById('formStudentSelect');
+      const keepStudent = studentSelect.value;
 
       if (!selectedClass) {
         studentSelect.innerHTML = '<option value="">-- اختر الصف أولاً --</option>';
@@ -668,6 +682,7 @@ function doPost(e) {
 
       studentSelect.innerHTML = '<option value="">-- اختر الطالب (' + filtered.length + ') --</option>' +
         filtered.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+      if (keepStudent && filtered.some(s => s.name === keepStudent)) studentSelect.value = keepStudent;
     }
 
     function onViolationTypeChange() {
@@ -783,10 +798,14 @@ function doPost(e) {
         `• *المعلم:* ${record.teacherName}`,
         record.notes ? `• *ملاحظات:* ${record.notes}` : '',
         `نرجو التواصل والمتابعة مع إدارة المدرسة.`
-      ].filter(Boolean).join('
-');
+      ].filter(Boolean).join('\n');
 
       window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
+    }
+
+    function triggerWhatsAppById(idx) {
+      const rec = state.records[idx];
+      if (rec) triggerWhatsAppAlert(rec);
     }
 
     async function handleViolationSubmit(e) {
@@ -809,7 +828,7 @@ function doPost(e) {
       btn.textContent = '⏳ جاري الحفظ في Google Sheets...';
 
       const now = new Date();
-      const timestamp = now.toISOString().replace('T', ' ').substring(0, 19);
+      const timestamp = localTimestampStr(now);
 
       const newRecord = {
         id: 'VIO-' + Date.now(),
@@ -912,10 +931,10 @@ function doPost(e) {
 
       const filtered = state.records.filter(r => {
         const matchText = !q ||
-          r.studentName.toLowerCase().includes(q) ||
-          r.className.toLowerCase().includes(q) ||
-          r.violationType.toLowerCase().includes(q) ||
-          r.teacherName.toLowerCase().includes(q);
+          String(r.studentName || '').toLowerCase().includes(q) ||
+          String(r.className || '').toLowerCase().includes(q) ||
+          String(r.violationType || '').toLowerCase().includes(q) ||
+          String(r.teacherName || '').toLowerCase().includes(q);
         const matchSev = !sevFilter || r.severity === sevFilter;
         return matchText && matchSev;
       });
@@ -936,7 +955,7 @@ function doPost(e) {
           <td class="py-2.5 px-3 max-w-xs truncate" title="${escapeHtml(r.notes)}">${escapeHtml(r.notes || '-')}</td>
           <td class="py-2.5 px-3 whitespace-nowrap">${getSyncBadge(r.syncStatus)}</td>
           <td class="py-2.5 px-3 whitespace-nowrap text-center">
-            <button onclick='triggerWhatsAppAlert(${JSON.stringify(r).replace(/'/g, "&#39;")})' title="إرسال WhatsApp" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-800 px-2.5 py-1 rounded-lg font-bold">💬 تنبيه</button>
+            <button onclick="triggerWhatsAppById(${state.records.indexOf(r)})" title="إرسال WhatsApp" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-800 px-2.5 py-1 rounded-lg font-bold">💬 تنبيه</button>
           </td>
         </tr>
       `).join('');
@@ -947,7 +966,7 @@ function doPost(e) {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = function(evt) {
-        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const wb = XLSX.read(evt.target.result, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
         let added = 0;
@@ -967,17 +986,16 @@ function doPost(e) {
         showToast(`✅ تم استيراد ${added} طالب(اً). اضغط "حفظ القوائم في Google Sheets" لمشاركتها عبر الأجهزة`);
         e.target.value = '';
       };
-      reader.readAsBinaryString(file);
+      reader.readAsArrayBuffer(file);
     }
 
     function importPastedStudents() {
       const text = document.getElementById('studentsPasteArea').value.trim();
       if (!text) return;
-      const lines = text.split(/?
-/);
+      const lines = text.split(/\r?\n/);
       let added = 0;
       lines.forEach(line => {
-        const parts = line.split(/	|,|;/).map(p => p.trim()).filter(Boolean);
+        const parts = line.split(/\t|,|;/).map(p => p.trim()).filter(Boolean);
         if (parts.length >= 2) {
           const [name, className, parentPhone = ''] = parts;
           if (!state.students.some(s => s.name === name && s.className === className)) {
@@ -997,7 +1015,7 @@ function doPost(e) {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = function(evt) {
-        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const wb = XLSX.read(evt.target.result, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
         let added = 0;
@@ -1014,14 +1032,13 @@ function doPost(e) {
         showToast(`✅ تم استيراد ${added} معلم(اً)`);
         e.target.value = '';
       };
-      reader.readAsBinaryString(file);
+      reader.readAsArrayBuffer(file);
     }
 
     function importPastedTeachers() {
       const text = document.getElementById('teachersPasteArea').value.trim();
       if (!text) return;
-      const lines = text.split(/?
-/).map(l => l.trim()).filter(Boolean);
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       let added = 0;
       lines.forEach(name => {
         if (!state.teachers.includes(name)) {
@@ -1087,14 +1104,14 @@ function doPost(e) {
       }
       const baseUrl = window.location.href.split('?')[0];
       const shareUrl = `${baseUrl}?api=${encodeURIComponent(url)}`;
-      navigator.clipboard.writeText(shareUrl).then(() => {
+      (navigator.clipboard ? navigator.clipboard.writeText(shareUrl) : Promise.reject()).then(() => {
         showToast('🔗 تم نسخ الرابط الجاهز! عند فتحه من أي جهاز سيتصل تلقائياً بـ Google Sheets');
-      });
+      }).catch(() => window.prompt('انسخ الرابط:', shareUrl));
     }
 
     function copyAppsScriptCode() {
       const code = document.getElementById('appsScriptCodeBlock').textContent;
-      navigator.clipboard.writeText(code).then(() => showToast('📋 تم نسخ كود Apps Script الكامل'));
+      (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(() => showToast('📋 تم نسخ كود Apps Script الكامل')).catch(() => showToast('⚠️ تعذر النسخ، حدد الكود وانسخه يدوياً'));
     }
 
     function downloadSampleStudentsExcel() {
@@ -1110,6 +1127,7 @@ function doPost(e) {
     }
 
     function exportAllToExcel() {
+      if (typeof XLSX === 'undefined') { showToast('⚠️ مكتبة Excel لم تُحمّل بعد، تحقق من الاتصال'); return; }
       const wb = XLSX.utils.book_new();
       const violRows = [
         ['الطابع الزمني', 'التاريخ', 'الصف', 'اسم الطالب', 'نوع المخالفة', 'الخطورة', 'المعلم', 'الملاحظات', 'حالة المزامنة'],
@@ -1131,7 +1149,7 @@ function doPost(e) {
 
     // التشغيل التلقائي عند فتح الصفحة من أي جهاز
     window.addEventListener('DOMContentLoaded', async () => {
-      const today = new Date().toISOString().substring(0, 10);
+      const today = localDateStr();
       document.getElementById('formDateInput').value = today;
       document.getElementById('todayDateLabel').textContent = 'تاريخ اليوم: ' + today;
       refreshAllUI();
