@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>بوابة المدرسة الذكية - نظام الانضباط والمخالفات</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: 'Cairo', sans-serif; background-color: #f1f5f9; }
+    .tab-active { background-color: #1e3a8a; color: #ffffff; box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25); }
+    .badge-low { background-color: #dcfce7; color: #166534; }
+    .badge-medium { background-color: #fef9c3; color: #854d0e; }
+    .badge-high { background-color: #ffedd5; color: #9a3412; }
+    .badge-critical { background-color: #fee2e2; color: #991b1b; }
+    .sync-done { background-color: #dcfce7; color: #166534; }
+    .sync-pending { background-color: #fef3c7; color: #92400e; }
+    .sync-failed { background-color: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+  <header class="bg-gradient-to-l from-blue-950 via-blue-900 to-indigo-900 text-white shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col md:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-2xl font-extrabold border border-white/20">
+          🏫
+        </div>
+        <div>
+          <h1 id="headerSchoolName" class="text-xl md:text-2xl font-extrabold">بوابة المدرسة الذكية</h1>
+          <p class="text-blue-200 text-xs md:text-sm">نظام رصد المخالفات الطلابية والمزامنة مع Google Sheets</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span id="cloudStatusBadge" class="bg-amber-500/20 border border-amber-400/40 text-amber-100 px-3 py-1.5 rounded-full font-semibold">
+          ☁️ بانتظار ضبط رابط Google Sheets
+        </span>
+        <button type="button" onclick="fetchAllFromGoogleSheets(true)" class="bg-white/15 hover:bg-white/25 text-white border border-white/25 px-3 py-1.5 rounded-full font-bold transition">
+          🔄 تحديث من السحابة
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap gap-2 justify-between items-center">
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="switchTab('teacher')" id="tab-teacher" class="tab-btn tab-active px-4 py-2 rounded-xl font-bold text-sm transition flex items-center gap-2">
+          <span>📝</span> بوابة المعلم
+        </button>
+        <button type="button" onclick="switchTab('records')" id="tab-records" class="tab-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl font-bold text-sm transition flex items-center gap-2">
+          <span>📊</span> سجل المخالفات (<span id="recordsCountBadge">0</span>)
+        </button>
+        <button type="button" onclick="switchTab('admin')" id="tab-admin" class="tab-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl font-bold text-sm transition flex items-center gap-2">
+          <span>⚙️</span> إدارة البيانات
+        </button>
+        <button type="button" onclick="switchTab('cloud')" id="tab-cloud" class="tab-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl font-bold text-sm transition flex items-center gap-2">
+          <span>☁️</span> الربط السحابي
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="retryPendingViolations(true)" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-3 py-1.5 rounded-lg text-xs font-bold transition">
+          ⬆️ رفع المعلّق
+        </button>
+        <button type="button" onclick="exportAllToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition">
+          📥 تصدير Excel
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 flex-1 w-full">
+    <div id="toast" class="fixed bottom-5 left-5 z-50 hidden bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl text-sm font-semibold border border-slate-700"></div>
+
+    <section id="view-teacher" class="view-section">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+            <div>
+              <h2 class="text-lg font-extrabold text-blue-950">تسجيل مخالفة سلوكية جديدة</h2>
+              <p class="text-xs text-slate-500 mt-0.5">تُحفظ محلياً وتُرسل إلى Google Sheets عند ضبط الرابط</p>
+            </div>
+            <span class="text-xs bg-blue-50 text-blue-800 px-3 py-1 rounded-full font-bold" id="todayDateLabel"></span>
+          </div>
+
+          <form id="violationForm" onsubmit="handleViolationSubmit(event)" class="space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">1. اختر الصف الدراسي *</label>
+                <select id="formClassSelect" onchange="onClassChange()" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none">
+                  <option value="">-- اختر الصف --</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">2. اختر اسم الطالب *</label>
+                <input type="text" id="studentQuickSearch" oninput="filterStudentsDropdown()" placeholder="ابحث باسم الطالب..." class="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs mb-1.5 bg-slate-50 outline-none" />
+                <select id="formStudentSelect" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none">
+                  <option value="">-- اختر الصف أولاً --</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">3. نوع المخالفة *</label>
+                <select id="formViolationSelect" onchange="onViolationTypeChange()" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none">
+                  <option value="">-- اختر المخالفة --</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">4. درجة الخطورة *</label>
+                <select id="formSeveritySelect" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none">
+                  <option value="منخفضة">🟢 منخفضة</option>
+                  <option value="متوسطة" selected>🟡 متوسطة</option>
+                  <option value="عالية">🟠 عالية</option>
+                  <option value="حرجة">🔴 حرجة</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">5. المعلم المُبلّغ *</label>
+                <select id="formTeacherSelect" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none">
+                  <option value="">-- اختر المعلم --</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1">6. تاريخ الواقعة *</label>
+                <input type="date" id="formDateInput" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-slate-50 outline-none" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-1">7. ملاحظات</label>
+              <textarea id="formNotesInput" rows="3" placeholder="تفاصيل إضافية..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-slate-50 outline-none"></textarea>
+            </div>
+
+            <div class="pt-2 flex flex-wrap items-center justify-between gap-3">
+              <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="autoWhatsAppCheck" checked class="rounded text-blue-600 w-4 h-4" />
+                <span>تنبيه WhatsApp تلقائي عند الخطورة (عالية / حرجة)</span>
+              </label>
+
+              <button type="submit" id="submitViolationBtn" class="bg-blue-900 hover:bg-blue-800 text-white font-extrabold px-6 py-3 rounded-xl shadow-md transition">
+                💾 حفظ المخالفة
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="font-extrabold text-blue-950 text-base mb-3">إحصائيات سريعة</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-blue-50 rounded-xl p-3 border border-blue-100">
+                <div class="text-xs text-blue-700 font-semibold">الطلبة</div>
+                <div id="statStudents" class="text-2xl font-extrabold text-blue-950 mt-1">0</div>
+              </div>
+              <div class="bg-indigo-50 rounded-xl p-3 border border-indigo-100">
+                <div class="text-xs text-indigo-700 font-semibold">المخالفات</div>
+                <div id="statViolations" class="text-2xl font-extrabold text-indigo-950 mt-1">0</div>
+              </div>
+              <div class="bg-red-50 rounded-xl p-3 border border-red-100">
+                <div class="text-xs text-red-700 font-semibold">عالية / حرجة</div>
+                <div id="statHigh" class="text-2xl font-extrabold text-red-700 mt-1">0</div>
+              </div>
+              <div class="bg-amber-50 rounded-xl p-3 border border-amber-100">
+                <div class="text-xs text-amber-700 font-semibold">بانتظار الرفع</div>
+                <div id="statPending" class="text-2xl font-extrabold text-amber-700 mt-1">0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="font-extrabold text-blue-950 text-base mb-3">آخر 5 مخالفات</h3>
+            <div id="recentViolationsList" class="space-y-2.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-records" class="view-section hidden">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
+          <h2 class="text-lg font-extrabold text-blue-950">سجل المخالفات الطلابية</h2>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="recordsSearchInput" oninput="renderRecordsTable()" placeholder="بحث..." class="rounded-xl border border-slate-300 px-3 py-2 text-xs w-56 outline-none" />
+            <select id="recordsSeverityFilter" onchange="renderRecordsTable()" class="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none">
+              <option value="">كل درجات الخطورة</option>
+              <option value="منخفضة">منخفضة</option>
+              <option value="متوسطة">متوسطة</option>
+              <option value="عالية">عالية</option>
+              <option value="حرجة">حرجة</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-right text-xs">
+            <thead class="bg-slate-800 text-white">
+              <tr>
+                <th class="py-3 px-3">التاريخ</th>
+                <th class="py-3 px-3">الصف</th>
+                <th class="py-3 px-3">اسم الطالب</th>
+                <th class="py-3 px-3">نوع المخالفة</th>
+                <th class="py-3 px-3">الخطورة</th>
+                <th class="py-3 px-3">المعلم</th>
+                <th class="py-3 px-3">الملاحظات</th>
+                <th class="py-3 px-3">المزامنة</th>
+                <th class="py-3 px-3 text-center">إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="recordsTableBody" class="divide-y divide-slate-200 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-admin" class="view-section hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <h3 class="text-base font-extrabold text-blue-950 mb-3">إضافة طلبة (الاسم، الصف، الهاتف)</h3>
+          <input type="file" id="studentsExcelInput" accept=".xlsx,.xls,.csv" onchange="handleStudentsExcelUpload(event)" class="block w-full text-xs border border-slate-200 rounded-xl p-1.5 mb-3" />
+          <textarea id="studentsPasteArea" rows="4" placeholder="أحمد سالم المعمري, 7-1, 96891234567" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs outline-none"></textarea>
+          <div class="flex justify-between items-center mt-2">
+            <span class="text-xs text-slate-500">العدد: <b id="adminStudentsCount">0</b></span>
+            <button type="button" onclick="importPastedStudents()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold">➕ إضافة الطلبة</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <h3 class="text-base font-extrabold text-blue-950 mb-3">إضافة معلمين</h3>
+          <input type="file" id="teachersExcelInput" accept=".xlsx,.xls,.csv" onchange="handleTeachersExcelUpload(event)" class="block w-full text-xs border border-slate-200 rounded-xl p-1.5 mb-3" />
+          <textarea id="teachersPasteArea" rows="4" placeholder="أ. سليمان المعمري" class="w-full rounded-xl border border-slate-300 p-2.5 text-xs outline-none"></textarea>
+          <div class="flex justify-between items-center mt-2">
+            <span class="text-xs text-slate-500">العدد: <b id="adminTeachersCount">0</b></span>
+            <button type="button" onclick="importPastedTeachers()" class="bg-indigo-700 hover:bg-indigo-800 text-white px-4 py-2 rounded-xl text-xs font-bold">➕ إضافة المعلمين</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <h3 class="text-base font-extrabold text-blue-950 mb-3">مسميات المخالفات</h3>
+        <form onsubmit="addViolationDefinition(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+          <input type="text" id="newViolationTitle" required placeholder="مسمى المخالفة..." class="md:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2 text-xs outline-none" />
+          <select id="newViolationDefaultSeverity" class="rounded-xl border border-slate-300 px-3.5 py-2 text-xs outline-none">
+            <option value="منخفضة">منخفضة</option>
+            <option value="متوسطة" selected>متوسطة</option>
+            <option value="عالية">عالية</option>
+            <option value="حرجة">حرجة</option>
+          </select>
+          <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-xl px-4 py-2 text-xs">➕ إضافة</button>
+        </form>
+        <div id="violationsDefinitionsList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+      </div>
+    </section>
+
+    <section id="view-cloud" class="view-section hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <h2 class="text-lg font-extrabold text-blue-950 mb-4">إعداد الربط السحابي (Google Sheets)</h2>
+        <form onsubmit="saveCloudSettings(event)" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم المدرسة</label>
+              <input type="text" id="settingSchoolName" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">رقم WhatsApp للإدارة (بدون +)</label>
+              <input type="text" id="settingAdminWhatsApp" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs outline-none" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رابط Google Apps Script (Web App URL)</label>
+            <input type="url" id="settingWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono outline-none" dir="ltr" />
+          </div>
+          <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white px-6 py-2.5 rounded-xl text-xs font-extrabold">💾 حفظ الإعدادات</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const HARDCODED_WEB_APP_URL = '';
+
+    const STORAGE_KEYS = {
+      students: 'school_portal_gh_students_v1',
+      teachers: 'school_portal_gh_teachers_v1',
+      violationsList: 'school_portal_gh_violations_v1',
+      records: 'school_portal_gh_records_v1',
+      settings: 'school_portal_gh_settings_v1'
+    };
+
+    const DEFAULT_STATE = {
+      students: [
+        { name: 'أحمد سالم المعمري', className: '7-1', parentPhone: '96890000001' },
+        { name: 'سعيد محمد البلوشي', className: '7-1', parentPhone: '96890000002' },
+        { name: 'خالد عبدالله المقبالي', className: '7-2', parentPhone: '96890000003' }
+      ],
+      teachers: ['أ. سليمان المعمري', 'أ. محمد المقبالي'],
+      violationsList: [
+        { title: 'التأخر عن الطابور الصباحي', severity: 'منخفضة' },
+        { title: 'إثارة الفوضى داخل الصف', severity: 'متوسطة' },
+        { title: 'استخدام الهاتف النقال', severity: 'عالية' },
+        { title: 'الاعتداء اللفظي أو الجسدي', severity: 'حرجة' }
+      ],
+      records: [],
+      settings: {
+        schoolName: 'بوابة المدرسة الذكية',
+        webAppUrl: HARDCODED_WEB_APP_URL,
+        adminWhatsApp: '96890000000'
+      }
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const apiParam = params.get('api');
+        const students = JSON.parse(localStorage.getItem(STORAGE_KEYS.students));
+        const teachers = JSON.parse(localStorage.getItem(STORAGE_KEYS.teachers));
+        const violationsList = JSON.parse(localStorage.getItem(STORAGE_KEYS.violationsList));
+        const records = JSON.parse(localStorage.getItem(STORAGE_KEYS.records));
+        const settings = JSON.parse(localStorage.getItem(STORAGE_KEYS.settings));
+        const mergedSettings = settings ? Object.assign({}, DEFAULT_STATE.settings, settings) : Object.assign({}, DEFAULT_STATE.settings);
+        if (apiParam && apiParam.startsWith('http')) mergedSettings.webAppUrl = apiParam;
+        return {
+          students: Array.isArray(students) ? students : DEFAULT_STATE.students.slice(),
+          teachers: Array.isArray(teachers) ? teachers : DEFAULT_STATE.teachers.slice(),
+          violationsList: Array.isArray(violationsList) ? violationsList : DEFAULT_STATE.violationsList.slice(),
+          records: Array.isArray(records) ? records : [],
+          settings: mergedSettings
+        };
+      } catch (err) {
+        return {
+          students: DEFAULT_STATE.students.slice(),
+          teachers: DEFAULT_STATE.teachers.slice(),
+          violationsList: DEFAULT_STATE.violationsList.slice(),
+          records: [],
+          settings: Object.assign({}, DEFAULT_STATE.settings)
+        };
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.students, JSON.stringify(state.students));
+        localStorage.setItem(STORAGE_KEYS.teachers, JSON.stringify(state.teachers));
+        localStorage.setItem(STORAGE_KEYS.violationsList, JSON.stringify(state.violationsList));
+        localStorage.setItem(STORAGE_KEYS.records, JSON.stringify(state.records));
+        localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(state.settings));
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(function() { el.classList.add('hidden'); }, 3500);
+    }
+
+    function switchTab(tabName) {
+      const sections = document.querySelectorAll('.view-section');
+      for (let i = 0; i < sections.length; i++) sections[i].classList.add('hidden');
+      const targetView = document.getElementById('view-' + tabName);
+      if (targetView) targetView.classList.remove('hidden');
+
+      const btns = document.querySelectorAll('.tab-btn');
+      for (let i = 0; i < btns.length; i++) {
+        btns[i].classList.remove('tab-active');
+        btns[i].classList.add('bg-slate-100', 'text-slate-700');
+      }
+      const activeBtn = document.getElementById('tab-' + tabName);
+      if (activeBtn) {
+        activeBtn.classList.add('tab-active');
+        activeBtn.classList.remove('bg-slate-100', 'text-slate-700');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, function(m) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+      });
+    }
+
+    function refreshAllUI() {
+      document.getElementById('headerSchoolName').textContent = state.settings.schoolName || 'بوابة المدرسة الذكية';
+      document.getElementById('settingSchoolName').value = state.settings.schoolName || '';
+      document.getElementById('settingWebAppUrl').value = state.settings.webAppUrl || '';
+      document.getElementById('settingAdminWhatsApp').value = state.settings.adminWhatsApp || '';
+
+      const badge = document.getElementById('cloudStatusBadge');
+      if (state.settings.webAppUrl && state.settings.webAppUrl.startsWith('http')) {
+        badge.textContent = '☁️ متصل بـ Google Sheets';
+        badge.className = 'bg-emerald-500/25 border border-emerald-300/40 text-emerald-100 px-3 py-1.5 rounded-full font-semibold';
+      } else {
+        badge.textContent = '☁️ بانتظار ضبط رابط Google Sheets';
+        badge.className = 'bg-amber-500/20 border border-amber-400/40 text-amber-100 px-3 py-1.5 rounded-full font-semibold';
+      }
+
+      const classSet = [];
+      for (let i = 0; i < state.students.length; i++) {
+        const c = state.students[i].className;
+        if (c && classSet.indexOf(c) === -1) classSet.push(c);
+      }
+      classSet.sort();
+
+      const classSelect = document.getElementById('formClassSelect');
+      const prevClass = classSelect.value;
+      classSelect.innerHTML = '<option value="">-- اختر الصف --</option>' + classSet.map(function(c) {
+        return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>';
+      }).join('');
+      if (classSet.indexOf(prevClass) !== -1) classSelect.value = prevClass;
+      filterStudentsDropdown();
+
+      const teacherSelect = document.getElementById('formTeacherSelect');
+      const prevTeacher = teacherSelect.value;
+      teacherSelect.innerHTML = '<option value="">-- اختر المعلم --</option>' + state.teachers.map(function(t) {
+        return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>';
+      }).join('');
+      if (state.teachers.indexOf(prevTeacher) !== -1) teacherSelect.value = prevTeacher;
+
+      const violSelect = document.getElementById('formViolationSelect');
+      const prevViol = violSelect.value;
+      violSelect.innerHTML = '<option value="">-- اختر المخالفة --</option>' + state.violationsList.map(function(v) {
+        return '<option value="' + escapeHtml(v.title) + '" data-severity="' + escapeHtml(v.severity) + '">' + escapeHtml(v.title) + '</option>';
+      }).join('');
+      violSelect.value = prevViol;
+
+      const highCount = state.records.filter(function(r) { return r.severity === 'عالية' || r.severity === 'حرجة'; }).length;
+      const pendingCount = state.records.filter(function(r) { return r.syncStatus !== 'تمت المزامنة'; }).length;
+
+      document.getElementById('statStudents').textContent = state.students.length;
+      document.getElementById('statViolations').textContent = state.records.length;
+      document.getElementById('statHigh').textContent = highCount;
+      document.getElementById('statPending').textContent = pendingCount;
+      document.getElementById('recordsCountBadge').textContent = state.records.length;
+      document.getElementById('adminStudentsCount').textContent = state.students.length;
+      document.getElementById('adminTeachersCount').textContent = state.teachers.length;
+
+      renderRecentViolations();
+      renderRecordsTable();
+      renderViolationDefinitions();
+    }
+
+    function onClassChange() {
+      document.getElementById('studentQuickSearch').value = '';
+      filterStudentsDropdown();
+    }
+
+    function filterStudentsDropdown() {
+      const selectedClass = document.getElementById('formClassSelect').value;
+      const q = document.getElementById('studentQuickSearch').value.trim().toLowerCase();
+      const studentSelect = document.getElementById('formStudentSelect');
+      if (!selectedClass) {
+        studentSelect.innerHTML = '<option value="">-- اختر الصف أولاً --</option>';
+        return;
+      }
+      const list = state.students.filter(function(s) {
+        return s.className === selectedClass && (!q || s.name.toLowerCase().indexOf(q) !== -1);
+      });
+      studentSelect.innerHTML = '<option value="">-- اختر الطالب (' + list.length + ') --</option>' + list.map(function(s) {
+        return '<option value="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</option>';
+      }).join('');
+    }
+
+    function onViolationTypeChange() {
+      const sel = document.getElementById('formViolationSelect');
+      const opt = sel.options[sel.selectedIndex];
+      if (opt && opt.dataset.severity) {
+        document.getElementById('formSeveritySelect').value = opt.dataset.severity;
+      }
+    }
+
+    async function sendToSheets(payload) {
+      const url = (state.settings.webAppUrl || '').trim();
+      if (!url || !url.startsWith('http')) return { ok: false };
+      try {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        return { ok: true };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+
+    async function fetchAllFromGoogleSheets(notify) {
+      const url = (state.settings.webAppUrl || '').trim();
+      if (!url || !url.startsWith('http')) {
+        if (notify) showToast('⚠️ أدخل رابط Google Apps Script في تبويب الربط السحابي');
+        return;
+      }
+      try {
+        const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+          const localPending = state.records.filter(function(r) { return r.syncStatus !== 'تمت المزامنة'; });
+          const cloudRecs = Array.isArray(data.records) ? data.records : [];
+          state.records = localPending.concat(cloudRecs);
+          saveState();
+          refreshAllUI();
+          if (notify) showToast('✅ تم التحديث من Google Sheets');
+        }
+      } catch (err) {
+        if (notify) showToast('⚠️ تعذر الجلب من Google Sheets');
+      }
+    }
+
+    async function retryPendingViolations(notify) {
+      let count = 0;
+      for (let i = 0; i < state.records.length; i++) {
+        if (state.records[i].syncStatus !== 'تمت المزامنة') {
+          const res = await sendToSheets(state.records[i]);
+          if (res.ok) {
+            state.records[i].syncStatus = 'تمت المزامنة';
+            count++;
+          }
+        }
+      }
+      if (count > 0) {
+        saveState();
+        refreshAllUI();
+        showToast('✅ تمت مزامنة ' + count + ' سجل');
+      } else if (notify) {
+        showToast('✓ لا توجد سجلات معلّقة');
+      }
+    }
+
+    function triggerWhatsAppAlert(record) {
+      const studentObj = state.students.find(function(s) {
+        return s.name === record.studentName && s.className === record.className;
+      });
+      const phone = ((studentObj && studentObj.parentPhone) ? studentObj.parentPhone : state.settings.adminWhatsApp || '').replace(/[^0-9]/g, '');
+      if (!phone) return;
+      const lines = [
+        '*إشعار مخالفة سلوكية (' + record.severity + ')*',
+        '• *الطالب:* ' + record.studentName,
+        '• *الصف:* ' + record.className,
+        '• *المخالفة:* ' + record.violationType,
+        '• *التاريخ:* ' + record.date,
+        '• *المعلم:* ' + record.teacherName
+      ];
+      if (record.notes) lines.push('• *ملاحظات:* ' + record.notes);
+      window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(lines.join('\n')), '_blank');
+    }
+
+    async function handleViolationSubmit(e) {
+      e.preventDefault();
+      const className = document.getElementById('formClassSelect').value;
+      const studentName = document.getElementById('formStudentSelect').value;
+      const violationType = document.getElementById('formViolationSelect').value;
+      const severity = document.getElementById('formSeveritySelect').value;
+      const teacherName = document.getElementById('formTeacherSelect').value;
+      const date = document.getElementById('formDateInput').value;
+      const notes = document.getElementById('formNotesInput').value.trim();
+
+      const rec = {
+        id: 'VIO-' + Date.now(),
+        timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+        date: date,
+        className: className,
+        studentName: studentName,
+        violationType: violationType,
+        severity: severity,
+        teacherName: teacherName,
+        notes: notes,
+        syncStatus: 'قيد الانتظار'
+      };
+
+      state.records.unshift(rec);
+      saveState();
+      refreshAllUI();
+
+      if ((severity === 'عالية' || severity === 'حرجة') && document.getElementById('autoWhatsAppCheck').checked) {
+        triggerWhatsAppAlert(rec);
+      }
+
+      document.getElementById('formStudentSelect').value = '';
+      document.getElementById('formNotesInput').value = '';
+
+      const syncRes = await sendToSheets(rec);
+      rec.syncStatus = syncRes.ok ? 'تمت المزامنة' : (state.settings.webAppUrl ? 'فشل المزامنة' : 'قيد الانتظار');
+      saveState();
+      refreshAllUI();
+      showToast('✅ تم حفظ المخالفة');
+    }
+
+    function getSeverityBadge(sev) {
+      const cls = { 'منخفضة': 'badge-low', 'متوسطة': 'badge-medium', 'عالية': 'badge-high', 'حرجة': 'badge-critical' }[sev] || 'badge-medium';
+      return '<span class="px-2.5 py-0.5 rounded-full font-bold text-[11px] ' + cls + '">' + escapeHtml(sev) + '</span>';
+    }
+
+    function getSyncBadge(st) {
+      if (st === 'تمت المزامنة') return '<span class="px-2 py-0.5 rounded-full font-bold text-[11px] sync-done">✓ متزامن</span>';
+      if (st === 'فشل المزامنة') return '<span class="px-2 py-0.5 rounded-full font-bold text-[11px] sync-failed">✕ فشل</span>';
+      return '<span class="px-2 py-0.5 rounded-full font-bold text-[11px] sync-pending">⏳ محلي</span>';
+    }
+
+    function renderRecentViolations() {
+      const box = document.getElementById('recentViolationsList');
+      if (state.records.length === 0) {
+        box.innerHTML = '<p class="text-slate-400 text-center py-4">لا توجد مخالفات بعد.</p>';
+        return;
+      }
+      box.innerHTML = state.records.slice(0, 5).map(function(r) {
+        return '<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"><div><div class="font-bold">' + escapeHtml(r.studentName) + ' (' + escapeHtml(r.className) + ')</div><div class="text-slate-500 text-[11px]">' + escapeHtml(r.violationType) + ' • ' + escapeHtml(r.date) + '</div></div><div>' + getSeverityBadge(r.severity) + '</div></div>';
+      }).join('');
+    }
+
+    function renderRecordsTable() {
+      const tbody = document.getElementById('recordsTableBody');
+      const q = document.getElementById('recordsSearchInput').value.trim().toLowerCase();
+      const sev = document.getElementById('recordsSeverityFilter').value;
+      const rows = state.records.filter(function(r) {
+        const matchQ = !q || r.studentName.toLowerCase().indexOf(q) !== -1 || r.className.toLowerCase().indexOf(q) !== -1 || r.violationType.toLowerCase().indexOf(q) !== -1;
+        const matchS = !sev || r.severity === sev;
+        return matchQ && matchS;
+      });
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-400">لا توجد سجلات</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(function(r) {
+        return '<tr class="hover:bg-slate-50"><td class="py-2.5 px-3">' + escapeHtml(r.date) + '</td><td class="py-2.5 px-3 font-bold">' + escapeHtml(r.className) + '</td><td class="py-2.5 px-3 font-bold text-blue-950">' + escapeHtml(r.studentName) + '</td><td class="py-2.5 px-3">' + escapeHtml(r.violationType) + '</td><td class="py-2.5 px-3">' + getSeverityBadge(r.severity) + '</td><td class="py-2.5 px-3">' + escapeHtml(r.teacherName) + '</td><td class="py-2.5 px-3">' + escapeHtml(r.notes || '-') + '</td><td class="py-2.5 px-3">' + getSyncBadge(r.syncStatus) + '</td><td class="py-2.5 px-3 text-center"><button type="button" onclick="openWaById(\'' + r.id + '\')" class="bg-emerald-100 text-emerald-800 px-2 py-1 rounded-lg font-bold">💬</button></td></tr>';
+      }).join('');
+    }
+
+    function openWaById(id) {
+      const found = state.records.find(function(r) { return r.id === id; });
+      if (found) triggerWhatsAppAlert(found);
+    }
+
+    function handleStudentsExcelUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+        rows.forEach(function(row, idx) {
+          if (!row || row.length < 2) return;
+          const name = String(row[0] || '').trim();
+          const className = String(row[1] || '').trim();
+          const parentPhone = String(row[2] || '').trim();
+          if (!name || !className || (idx === 0 && name.indexOf('اسم') !== -1)) return;
+          if (!state.students.some(function(s) { return s.name === name && s.className === className; })) {
+            state.students.push({ name: name, className: className, parentPhone: parentPhone });
+          }
+        });
+        saveState();
+        refreshAllUI();
+        showToast('✅ تم استيراد الطلبة');
+      };
+      reader.readAsBinaryString(file);
+    }
+
+    function importPastedStudents() {
+      const lines = document.getElementById('studentsPasteArea').value.trim().split(/\r?\n/);
+      lines.forEach(function(line) {
+        const parts = line.split(/\t|,|;/).map(function(p) { return p.trim(); }).filter(Boolean);
+        if (parts.length >= 2) {
+          const name = parts[0];
+          const className = parts[1];
+          const parentPhone = parts[2] || '';
+          if (!state.students.some(function(s) { return s.name === name && s.className === className; })) {
+            state.students.push({ name: name, className: className, parentPhone: parentPhone });
+          }
+        }
+      });
+      document.getElementById('studentsPasteArea').value = '';
+      saveState();
+      refreshAllUI();
+      showToast('✅ تمت إضافة الطلبة');
+    }
+
+    function handleTeachersExcelUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+        rows.forEach(function(row, idx) {
+          const name = String((row && row[0]) || '').trim();
+          if (!name || (idx === 0 && name.indexOf('اسم') !== -1)) return;
+          if (state.teachers.indexOf(name) === -1) state.teachers.push(name);
+        });
+        saveState();
+        refreshAllUI();
+        showToast('✅ تم استيراد المعلمين');
+      };
+      reader.readAsBinaryString(file);
+    }
+
+    function importPastedTeachers() {
+      const lines = document.getElementById('teachersPasteArea').value.trim().split(/\r?\n/);
+      lines.forEach(function(name) {
+        const clean = name.trim();
+        if (clean && state.teachers.indexOf(clean) === -1) state.teachers.push(clean);
+      });
+      document.getElementById('teachersPasteArea').value = '';
+      saveState();
+      refreshAllUI();
+      showToast('✅ تمت إضافة المعلمين');
+    }
+
+    function addViolationDefinition(e) {
+      e.preventDefault();
+      const title = document.getElementById('newViolationTitle').value.trim();
+      const severity = document.getElementById('newViolationDefaultSeverity').value;
+      if (!title) return;
+      state.violationsList.push({ title: title, severity: severity });
+      document.getElementById('newViolationTitle').value = '';
+      saveState();
+      refreshAllUI();
+      showToast('✅ تمت إضافة المخالفة');
+    }
+
+    function removeViolationDefinition(idx) {
+      state.violationsList.splice(idx, 1);
+      saveState();
+      refreshAllUI();
+    }
+
+    function renderViolationDefinitions() {
+      const box = document.getElementById('violationsDefinitionsList');
+      box.innerHTML = state.violationsList.map(function(v, idx) {
+        return '<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"><span class="font-semibold">' + escapeHtml(v.title) + '</span><div class="flex items-center gap-1.5">' + getSeverityBadge(v.severity) + '<button type="button" onclick="removeViolationDefinition(' + idx + ')" class="text-red-500 font-bold px-1">✕</button></div></div>';
+      }).join('');
+    }
+
+    async function saveCloudSettings(e) {
+      e.preventDefault();
+      state.settings.schoolName = document.getElementById('settingSchoolName').value.trim() || 'بوابة المدرسة الذكية';
+      state.settings.webAppUrl = document.getElementById('settingWebAppUrl').value.trim();
+      state.settings.adminWhatsApp = document.getElementById('settingAdminWhatsApp').value.trim();
+      saveState();
+      refreshAllUI();
+      showToast('✅ تم حفظ الإعدادات');
+      await fetchAllFromGoogleSheets(false);
+    }
+
+    function exportAllToExcel() {
+      const wb = XLSX.utils.book_new();
+      const rows = [['التاريخ', 'الصف', 'الطالب', 'المخالفة', 'الخطورة', 'المعلم', 'الملاحظات', 'المزامنة']].concat(
+        state.records.map(function(r) {
+          return [r.date, r.className, r.studentName, r.violationType, r.severity, r.teacherName, r.notes, r.syncStatus];
+        })
+      );
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'المخالفات');
+      XLSX.writeFile(wb, 'سجل_المخالفات.xlsx');
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      const today = new Date().toISOString().substring(0, 10);
+      document.getElementById('formDateInput').value = today;
+      document.getElementById('todayDateLabel').textContent = 'اليوم: ' + today;
+      refreshAllUI();
+      if (state.settings.webAppUrl && state.settings.webAppUrl.startsWith('http')) {
+        fetchAllFromGoogleSheets(false);
+      }
+    });
+  </script>
+</body>
+</html>
